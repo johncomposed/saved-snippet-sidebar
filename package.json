@@ -2,22 +2,69 @@
   "name": "saved-snippet-sidebar",
   "displayName": "saved-snippet-sidebar",
   "description": "Show your saved vscode user snippets in a sidebar",
+  "publisher": "john-williams",
   "version": "0.0.1",
   "engines": {
-    "vscode": "^1.109.0"
+    "vscode": "^1.107.0"
   },
   "categories": [
     "Other"
   ],
-  "activationEvents": [],
+  "activationEvents": [
+    "onView:snippetsSidebar.view"
+  ],
   "main": "./dist/extension.js",
   "contributes": {
+    "configuration": {
+      "title": "Saved Snippets Sidebar",
+      "properties": {
+        "savedSnippetsSidebar.userSnippetsPath": {
+          "type": "string",
+          "default": "",
+          "description": "Optional absolute path to the snippets directory to use instead of auto-detecting the active VS Code profile."
+        }
+      }
+    },
+     "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "snippetsSidebar",
+          "title": "Snippets",
+          "icon": "media/snippets.svg"
+        }
+      ]
+    },
+    "views": {
+      "snippetsSidebar": [
+        {
+          "id": "snippetsSidebar.view",
+          "name": "Saved Snippets"
+        }
+      ]
+    },
     "commands": [
       {
         "command": "saved-snippet-sidebar.helloWorld",
         "title": "Hello World"
+      },
+      {
+        "command": "snippetsSidebar.refresh",
+        "title": "Refresh Snippets"
+      },
+      {
+        "command": "snippetsSidebar.openSnippetFile",
+        "title": "Open Snippet File"
       }
-    ]
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "snippetsSidebar.refresh",
+          "when": "view == snippetsSidebar.view",
+          "group": "navigation"
+        }
+      ]
+    }
   },
   "scripts": {
     "vscode:prepublish": "pnpm run package",
@@ -29,6 +76,9 @@
     "pretest": "pnpm run compile-tests && pnpm run compile && pnpm run lint",
     "lint": "eslint src",
     "test": "vscode-test"
+  },
+  "dependencies": {
+    "jsonc-parser": "^3.2.1"
   },
   "devDependencies": {
     "@types/vscode": "^1.109.0",
