@@ -1,7 +1,10 @@
 import * as vscode from "vscode";
 import * as path from "path";
 import { parse } from "jsonc-parser";
-import { resolveEffectiveSnippetsDir } from "./profileSnippets";
+import {
+  getDefaultUserSnippetsDir,
+  resolveProfileSnippetsDir
+} from "./profileSnippets";
 
 type RawSnippet = {
   prefix?: string | string[];
@@ -9,6 +12,28 @@ type RawSnippet = {
   description?: string | string[];
   scope?: string;
 };
+
+type SourceKind = "profile" | "default" | "workspace";
+
+type SourceDescriptor = {
+  kind: SourceKind;
+  label: string;
+  description?: string;
+  dir?: string;
+  files: string[];
+  profileName?: string;
+  detectionSource?: string;
+};
+
+class SourceItem extends vscode.TreeItem {
+  constructor(public readonly source: SourceDescriptor) {
+    super(source.label, vscode.TreeItemCollapsibleState.Expanded);
+    this.description = source.description;
+    this.contextValue = "source";
+    this.iconPath = new vscode.ThemeIcon("folder-library");
+    this.tooltip = source.dir ?? source.label;
+  }
+}
 
 class SnippetFileItem extends vscode.TreeItem {
   constructor(
@@ -92,27 +117,46 @@ class SnippetsProvider implements vscode.TreeDataProvider<vscode.TreeItem> {
 
   async getChildren(element?: vscode.TreeItem): Promise<vscode.TreeItem[]> {
     if (!element) {
-      const resolved = await resolveEffectiveSnippetsDir(this.context);
-      const snippetFiles = await this.findSnippetFiles(resolved.snippetsDir);
+      const config = vscode.workspace.getConfiguration("savedSnippetsSidebar");
+      const showSourceInfo = config.get<boolean>("showSourceInfo", true);
+      const sources = await this.getEnabledSources();
 
-      const items: vscode.TreeItem[] = [
-        new InfoItem("Profile", resolved.profileName),
-        new InfoItem("Source", resolved.source),
-        new InfoItem("Directory", resolved.snippetsDir)
-      ];
+      const items: vscode.TreeItem[] = [];
 
-      if (snippetFiles.length === 0) {
-        items.push(new InfoItem("No snippet files found"));
+      if (showSourceInfo) {
+        for (const source of sources) {
+          items.push(
+            new InfoItem(`${source.label} (${source.files.length})`, source.description),
+            new InfoItem("Directory", source.dir ?? "N/A")
+          );
+
+          if (source.profileName) {
+            items.push(new InfoItem("Profile", source.profileName));
+          }
+
+          if (source.detectionSource) {
+            items.push(new InfoItem("Detection", source.detectionSource));
+          }
+        }
+      }
+
+      if (sources.length === 0) {
+        items.push(new InfoItem("No sources enabled"));
         return items;
       }
 
-      items.push(
-        ...snippetFiles.map(
-          (file) => new SnippetFileItem(file, path.basename(file))
-        )
-      );
-
+      items.push(...sources.map((source) => new SourceItem(source)));
       return items;
+    }
+
+    if (element instanceof SourceItem) {
+      if (element.source.files.length === 0) {
+        return [new InfoItem("No snippet files found")];
+      }
+
+      return element.source.files.map(
+        (file) => new SnippetFileItem(file, path.basename(file))
+      );
     }
 
     if (element instanceof SnippetFileItem) {
@@ -125,7 +169,66 @@ class SnippetsProvider implements vscode.TreeDataProvider<vscode.TreeItem> {
     return [];
   }
 
-  private async findSnippetFiles(dir: string): Promise<string[]> {
+  private async getEnabledSources(): Promise<SourceDescriptor[]> {
+    const config = vscode.workspace.getConfiguration("savedSnippetsSidebar");
+    const includeProfile = config.get<boolean>("includeProfileSnippets", true);
+    const includeDefault = config.get<boolean>("includeDefaultSnippets", true);
+    const includeWorkspace = config.get<boolean>("includeWorkspaceSnippets", true);
+
+    const sources: SourceDescriptor[] = [];
+    const seenDirs = new Set<string>();
+
+    if (includeDefault) {
+      const dir = getDefaultUserSnippetsDir();
+      const files = await this.findSnippetFilesInDir(dir);
+
+      if (files.length > 0 && !seenDirs.has(dir)) {
+        seenDirs.add(dir);
+        sources.push({
+          kind: "default",
+          label: "Default Snippets",
+          description: "User/snippets",
+          dir,
+          files
+        });
+      }
+    }
+
+    if (includeProfile) {
+      const resolved = await resolveProfileSnippetsDir();
+      const files = await this.findSnippetFilesInDir(resolved.snippetsDir);
+
+      if (files.length > 0 && !seenDirs.has(resolved.snippetsDir)) {
+        seenDirs.add(resolved.snippetsDir);
+        sources.push({
+          kind: "profile",
+          label: "Profile Snippets",
+          description: resolved.profileName,
+          dir: resolved.snippetsDir,
+          files,
+          profileName: resolved.profileName,
+          detectionSource: resolved.source
+        });
+      }
+    }
+
+    if (includeWorkspace) {
+      const files = await this.findWorkspaceSnippetFiles();
+
+      if (files.length > 0) {
+        sources.push({
+          kind: "workspace",
+          label: "Workspace Snippets",
+          description: ".vscode/*.code-snippets",
+          files
+        });
+      }
+    }
+
+    return sources;
+  }
+
+  private async findSnippetFilesInDir(dir: string): Promise<string[]> {
     try {
       const entries = await vscode.workspace.fs.readDirectory(vscode.Uri.file(dir));
       return entries
@@ -142,14 +245,38 @@ class SnippetsProvider implements vscode.TreeDataProvider<vscode.TreeItem> {
     }
   }
 
+  private async findWorkspaceSnippetFiles(): Promise<string[]> {
+    const folders = vscode.workspace.workspaceFolders ?? [];
+    const results: string[] = [];
+
+    for (const folder of folders) {
+      try {
+        const vscodeDir = vscode.Uri.joinPath(folder.uri, ".vscode");
+        const entries = await vscode.workspace.fs.readDirectory(vscodeDir);
+
+        for (const [name, fileType] of entries) {
+          if (fileType === vscode.FileType.File && name.endsWith(".code-snippets")) {
+            results.push(vscode.Uri.joinPath(vscodeDir, name).fsPath);
+          }
+        }
+      } catch {
+        // ignore missing .vscode dirs
+      }
+    }
+
+    return results.sort((a, b) => a.localeCompare(b));
+  }
+
   private async readSnippetsFromFile(filePath: string): Promise<Record<string, RawSnippet>> {
     try {
       const raw = await vscode.workspace.fs.readFile(vscode.Uri.file(filePath));
       const text = Buffer.from(raw).toString("utf8");
       const parsed = parse(text);
+
       if (parsed && typeof parsed === "object") {
         return parsed as Record<string, RawSnippet>;
       }
+
       return {};
     } catch {
       return {};
@@ -164,7 +291,13 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.window.registerTreeDataProvider("snippetsSidebar.view", provider),
 
     vscode.workspace.onDidChangeConfiguration((e) => {
-      if (e.affectsConfiguration("savedSnippetsSidebar.userSnippetsPath")) {
+      if (
+        e.affectsConfiguration("savedSnippetsSidebar.userSnippetsPath") ||
+        e.affectsConfiguration("savedSnippetsSidebar.includeProfileSnippets") ||
+        e.affectsConfiguration("savedSnippetsSidebar.includeDefaultSnippets") ||
+        e.affectsConfiguration("savedSnippetsSidebar.includeWorkspaceSnippets") ||
+        e.affectsConfiguration("savedSnippetsSidebar.showSourceInfo")
+      ) {
         provider.refresh();
       }
     }),

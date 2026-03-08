@@ -27,12 +27,7 @@ function resolveDefaultUserDataDir(): string {
         "Code"
       );
     case "darwin":
-      return path.join(
-        home,
-        "Library",
-        "Application Support",
-        "Code"
-      );
+      return path.join(home, "Library", "Application Support", "Code");
     default:
       return path.join(
         process.env.XDG_CONFIG_HOME || path.join(home, ".config"),
@@ -43,24 +38,19 @@ function resolveDefaultUserDataDir(): string {
 
 function resolvePortableUserDataDir(): string | undefined {
   const portable = process.env.VSCODE_PORTABLE;
-  if (!portable) {
-    return undefined;
-  }
-
-  return path.join(portable, "user-data");
+  return portable ? path.join(portable, "user-data") : undefined;
 }
 
 function resolveUserDataDir(): string {
   return resolvePortableUserDataDir() ?? resolveDefaultUserDataDir();
 }
 
-function resolveGlobalStorageStatePath(context: vscode.ExtensionContext): string {
+function resolveGlobalStorageStatePath(): string {
   const portable = process.env.VSCODE_PORTABLE;
   if (portable) {
     return path.join(portable, "user-data", "User", "globalStorage", "storage.json");
   }
 
-  // More explicit and less magical than joining from globalStoragePath.
   return path.join(resolveUserDataDir(), "User", "globalStorage", "storage.json");
 }
 
@@ -81,11 +71,7 @@ function getAssociatedProfileId(
   state: StorageJson,
   workspaceUri?: vscode.Uri
 ): string | undefined {
-  if (!state.profileAssociations) {
-    return undefined;
-  }
-
-  if (workspaceUri && state.profileAssociations.workspaces) {
+  if (workspaceUri && state.profileAssociations?.workspaces) {
     const associations = state.profileAssociations.workspaces;
     const workspaceKey = workspaceUri.toString();
     const match = associations[workspaceKey];
@@ -94,7 +80,7 @@ function getAssociatedProfileId(
     }
   }
 
-  if (typeof state.profileAssociations.emptyWindow === "string") {
+  if (typeof state.profileAssociations?.emptyWindow === "string") {
     return state.profileAssociations.emptyWindow;
   }
 
@@ -110,19 +96,11 @@ function getProfileNameById(state: StorageJson, profileId?: string): string {
   return profile?.name || "Default";
 }
 
-function resolveProfileSnippetsDir(profileId?: string): string {
-  const userDir = path.join(resolveUserDataDir(), "User");
-
-  if (!profileId) {
-    return path.join(userDir, "snippets");
-  }
-
-  return path.join(userDir, "profiles", profileId, "snippets");
+export function getDefaultUserSnippetsDir(): string {
+  return normalizeFsPath(path.join(resolveUserDataDir(), "User", "snippets"));
 }
 
-export async function resolveEffectiveSnippetsDir(
-  context: vscode.ExtensionContext
-): Promise<{
+export async function resolveProfileSnippetsDir(): Promise<{
   snippetsDir: string;
   profileId?: string;
   profileName: string;
@@ -139,25 +117,36 @@ export async function resolveEffectiveSnippetsDir(
     };
   }
 
-  const storageJsonPath = resolveGlobalStorageStatePath(context);
-  const state = await readJsonFile<StorageJson>(vscode.Uri.file(storageJsonPath));
+  const state = await readJsonFile<StorageJson>(
+    vscode.Uri.file(resolveGlobalStorageStatePath())
+  );
 
-  if (state) {
-    const workspaceUri = getPrimaryWorkspaceUri();
-    const profileId = getAssociatedProfileId(state, workspaceUri);
-    const profileName = getProfileNameById(state, profileId);
-
+  if (!state) {
     return {
-      snippetsDir: normalizeFsPath(resolveProfileSnippetsDir(profileId)),
-      profileId,
+      snippetsDir: getDefaultUserSnippetsDir(),
+      profileName: "Default",
+      source: "default"
+    };
+  }
+
+  const workspaceUri = getPrimaryWorkspaceUri();
+  const profileId = getAssociatedProfileId(state, workspaceUri);
+  const profileName = getProfileNameById(state, profileId);
+
+  if (!profileId) {
+    return {
+      snippetsDir: getDefaultUserSnippetsDir(),
       profileName,
-      source: "profile-workaround"
+      source: "default"
     };
   }
 
   return {
-    snippetsDir: normalizeFsPath(path.join(resolveUserDataDir(), "User", "snippets")),
-    profileName: "Default",
-    source: "default"
+    snippetsDir: normalizeFsPath(
+      path.join(resolveUserDataDir(), "User", "profiles", profileId, "snippets")
+    ),
+    profileId,
+    profileName,
+    source: "profile-workaround"
   };
 }

@@ -21,7 +21,27 @@
         "savedSnippetsSidebar.userSnippetsPath": {
           "type": "string",
           "default": "",
-          "description": "Optional absolute path to the snippets directory to use instead of auto-detecting the active VS Code profile."
+          "description": "Optional absolute path to the profile snippets directory to use instead of auto-detecting the active VS Code profile."
+        },
+        "savedSnippetsSidebar.includeProfileSnippets": {
+          "type": "boolean",
+          "default": true,
+          "description": "Include snippets from the active VS Code profile."
+        },
+        "savedSnippetsSidebar.includeDefaultSnippets": {
+          "type": "boolean",
+          "default": true,
+          "description": "Include snippets from the default User/snippets directory."
+        },
+        "savedSnippetsSidebar.includeWorkspaceSnippets": {
+          "type": "boolean",
+          "default": true,
+          "description": "Include workspace snippet files from .vscode/*.code-snippets."
+        },
+        "savedSnippetsSidebar.showSourceInfo": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show source/profile/directory info rows at the top of the sidebar."
         }
       }
     },
