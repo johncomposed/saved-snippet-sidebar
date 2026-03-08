@@ -85,9 +85,9 @@ class SnippetItem extends vscode.TreeItem {
     this.contextValue = "snippet";
     this.iconPath = new vscode.ThemeIcon("symbol-snippet");
     this.command = {
-      command: "snippetsSidebar.openSnippetFile",
-      title: "Open Snippet File",
-      arguments: [filePath]
+      command: "snippetsSidebar.insertSnippet",
+      title: "Insert Snippet",
+      arguments: [snippetName, snippet, filePath]
     };
   }
 }
@@ -284,6 +284,28 @@ class SnippetsProvider implements vscode.TreeDataProvider<vscode.TreeItem> {
   }
 }
 
+function toSnippetString(snippet: RawSnippet): vscode.SnippetString {
+  const body = Array.isArray(snippet.body)
+    ? snippet.body.join("\n")
+    : (snippet.body ?? "");
+
+  return new vscode.SnippetString(body);
+}
+
+async function insertSnippetIntoEditor(snippetName: string, snippet: RawSnippet): Promise<void> {
+  const editor = vscode.window.activeTextEditor;
+
+  if (!editor) {
+    void vscode.window.showWarningMessage(
+      `Cannot insert "${snippetName}" because there is no active editor.`
+    );
+    return;
+  }
+
+  const snippetString = toSnippetString(snippet);
+  await editor.insertSnippet(snippetString, editor.selections);
+}
+
 export function activate(context: vscode.ExtensionContext) {
   const provider = new SnippetsProvider(context);
 
@@ -315,6 +337,12 @@ export function activate(context: vscode.ExtensionContext) {
       async (filePath: string) => {
         const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(filePath));
         await vscode.window.showTextDocument(doc);
+      }
+    ),
+    vscode.commands.registerCommand(
+      "snippetsSidebar.insertSnippet",
+      async (snippetName: string, snippet: RawSnippet) => {
+        await insertSnippetIntoEditor(snippetName, snippet);
       }
     )
   );
